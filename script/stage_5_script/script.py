@@ -1,0 +1,712 @@
+#Anna Ghiuzeli, Student ID: 921637976
+import os
+import sys
+import numpy as np
+import torch
+import torch.nn.functional as F
+import matplotlib.pyplot as plt
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+#used to let my script run  from anywhere
+projectRoot = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
+sys.path.append(projectRoot)
+sys.path.append(os.path.join(projectRoot, 'local_code', 'stage_5_code'))
+#i used the given Dataset_Loader_Node_Classification.py from stage 5 dataset loader to load the datasets
+from local_code.stage_5_code.Dataset_Loader_Node_Classification import Dataset_Loader
+#i imported the models.py from the github repo as well as other modules used
+from local_code.stage_5_code.models import GCN
+#path tocora, citeseer, and pubmed folders 
+dataPath = projectRoot
+dataFolders = {'cora': os.path.join(dataPath, 'cora') + '/', 'citeseer': os.path.join(dataPath, 'citeseer') + '/', 'pubmed': os.path.join(dataPath, 'pubmed') + '/'}
+#this saves to result folder (makes one if it dne)
+result_folder = os.path.join(projectRoot, 'result', 'stage_5_result') + '/'
+os.makedirs(result_folder, exist_ok=True)
+
+#i used the same configs that train.py in the github repo used
+epochs = 200
+learning_rate = 0.01
+weight_decay = 5e-4
+hidden = 16
+dropout = 0.5
+
+#all the stats for the datasets which have the num features, num classes, train nodes per class, test nodes per class
+datasets = { 'cora':(1433, 7, 20, 150), 'citeseer': (3703, 6, 20, 200), 'pubmed':(500,  3, 20, 200),}
+
+
+#this randomly picks same num of train nodes & test nodes from each class
+def pick_nodes(labels, train_per_class, test_per_class, num_classes):
+    labels = labels.numpy()
+    train_nodes = []
+    test_nodes = []
+    for i in range(num_classes):
+        nodes = np.where(labels == i)[0]
+        np.random.shuffle(nodes)
+        train_nodes += list(nodes[:train_per_class])
+        test_nodes += list(nodes[train_per_class:train_per_class + test_per_class])
+    return torch.LongTensor(train_nodes), torch.LongTensor(test_nodes)
+
+#i used arbitrary val of 6 for the random seed so my results can be consistent for eveyr run
+for name in datasets:
+    num_features,num_classes, train_per_class, test_per_class = datasets[name]
+    np.random.seed(6)
+    torch.manual_seed(6)
+    #this loads the dataset & X is node feat, y is node label, and adj is the adjacency matrix for link file
+    loader = Dataset_Loader(dName=name, dDescription='')
+    loader.dataset_source_folder_path = dataFolders[name]
+    data = loader.load()
+    X = data['graph']['X']
+    y = data['graph']['y']
+    adj = data['graph']['utility']['A']
+    i, j = pick_nodes(y, train_per_class, test_per_class, num_classes)
+
+        #this normalize each row of the features so it sums to 1 also i used adam as the optimizer
+    X = X / X.sum(1, keepdim=True)
+    model = GCN(num_features, hidden, num_classes, dropout)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    #list for training loss plot
+    train_loss = []
+    for epoch in range(epochs):
+        #this trains model & i only used train nodes for the loss then saves it
+        model.train()
+        output = model(X, adj)
+        loss = F.nll_loss(output[i], y[i])
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        train_loss.append(loss.item())
+        print('Epoch:', epoch, 'Loss:', loss.item())
+
+    #this runs GCN on every node to get test accuracy and other eval metrics
+    model.eval()
+    pred = model(X, adj).max(1)[1]
+    test_pred = pred[j]
+    test_true = y[j]
+    modelType = 'GCN ' + name
+    print(modelType, 'Accuracy:', accuracy_score(test_true, test_pred))
+    print(modelType, 'Precision:', precision_score(test_true, test_pred, average='macro'))
+    print(modelType, 'Recall:', recall_score(test_true, test_pred, average='macro'))
+    print(modelType, 'F1:', f1_score(test_true, test_pred, average='macro'))
+
+    #this saves training loss plot
+    plt.plot(train_loss)
+    plt.title('GCN ' + name + ': training loss')
+    plt.xlabel('Epoch')
+    plt.ylabel('Loss')
+    plt.savefig(result_folder + 'GCN_loss_' + name + '.png')
+    plt.close()
+    
+    
+    ''' Here's my program's output 
+Epoch: 0 Loss: 1.97329580783844
+Epoch: 1 Loss: 1.9661718606948853
+Epoch: 2 Loss: 1.9539557695388794
+Epoch: 3 Loss: 1.940587043762207
+Epoch: 4 Loss: 1.9337794780731201
+Epoch: 5 Loss: 1.9316235780715942
+Epoch: 6 Loss: 1.9212496280670166
+Epoch: 7 Loss: 1.9170989990234375
+Epoch: 8 Loss: 1.9170587062835693
+Epoch: 9 Loss: 1.902946949005127
+Epoch: 10 Loss: 1.8993756771087646
+Epoch: 11 Loss: 1.886986255645752
+Epoch: 12 Loss: 1.8839905261993408
+Epoch: 13 Loss: 1.8828901052474976
+Epoch: 14 Loss: 1.882936716079712
+Epoch: 15 Loss: 1.8664969205856323
+Epoch: 16 Loss: 1.8687283992767334
+Epoch: 17 Loss: 1.8627005815505981
+Epoch: 18 Loss: 1.8562425374984741
+Epoch: 19 Loss: 1.8384451866149902
+Epoch: 20 Loss: 1.825787901878357
+Epoch: 21 Loss: 1.826649785041809
+Epoch: 22 Loss: 1.8071762323379517
+Epoch: 23 Loss: 1.8059788942337036
+Epoch: 24 Loss: 1.7919584512710571
+Epoch: 25 Loss: 1.7968683242797852
+Epoch: 26 Loss: 1.7874542474746704
+Epoch: 27 Loss: 1.769527554512024
+Epoch: 28 Loss: 1.7546647787094116
+Epoch: 29 Loss: 1.728772521018982
+Epoch: 30 Loss: 1.7328077554702759
+Epoch: 31 Loss: 1.7326160669326782
+Epoch: 32 Loss: 1.7038296461105347
+Epoch: 33 Loss: 1.6938072443008423
+Epoch: 34 Loss: 1.6707897186279297
+Epoch: 35 Loss: 1.6513808965682983
+Epoch: 36 Loss: 1.6603953838348389
+Epoch: 37 Loss: 1.6375881433486938
+Epoch: 38 Loss: 1.6010266542434692
+Epoch: 39 Loss: 1.5995490550994873
+Epoch: 40 Loss: 1.5713615417480469
+Epoch: 41 Loss: 1.5743452310562134
+Epoch: 42 Loss: 1.5511105060577393
+Epoch: 43 Loss: 1.5264251232147217
+Epoch: 44 Loss: 1.490274429321289
+Epoch: 45 Loss: 1.4921612739562988
+Epoch: 46 Loss: 1.4745995998382568
+Epoch: 47 Loss: 1.465436339378357
+Epoch: 48 Loss: 1.442266821861267
+Epoch: 49 Loss: 1.4154521226882935
+Epoch: 50 Loss: 1.4089473485946655
+Epoch: 51 Loss: 1.3992000818252563
+Epoch: 52 Loss: 1.3758611679077148
+Epoch: 53 Loss: 1.3456323146820068
+Epoch: 54 Loss: 1.339513897895813
+Epoch: 55 Loss: 1.3097261190414429
+Epoch: 56 Loss: 1.2759463787078857
+Epoch: 57 Loss: 1.2598556280136108
+Epoch: 58 Loss: 1.259452223777771
+Epoch: 59 Loss: 1.274283528327942
+Epoch: 60 Loss: 1.2206703424453735
+Epoch: 61 Loss: 1.1941100358963013
+Epoch: 62 Loss: 1.1938118934631348
+Epoch: 63 Loss: 1.1784294843673706
+Epoch: 64 Loss: 1.1369768381118774
+Epoch: 65 Loss: 1.144481897354126
+Epoch: 66 Loss: 1.1114813089370728
+Epoch: 67 Loss: 1.074979543685913
+Epoch: 68 Loss: 1.1066869497299194
+Epoch: 69 Loss: 1.078394889831543
+Epoch: 70 Loss: 1.0539395809173584
+Epoch: 71 Loss: 1.0304796695709229
+Epoch: 72 Loss: 1.0327290296554565
+Epoch: 73 Loss: 1.0111057758331299
+Epoch: 74 Loss: 1.0038714408874512
+Epoch: 75 Loss: 0.9897323846817017
+Epoch: 76 Loss: 0.951420247554779
+Epoch: 77 Loss: 0.9486604928970337
+Epoch: 78 Loss: 0.9085538983345032
+Epoch: 79 Loss: 0.9391012787818909
+Epoch: 80 Loss: 0.8814440369606018
+Epoch: 81 Loss: 0.8942098617553711
+Epoch: 82 Loss: 0.8536959290504456
+Epoch: 83 Loss: 0.8720480799674988
+Epoch: 84 Loss: 0.8317111134529114
+Epoch: 85 Loss: 0.8004017472267151
+Epoch: 86 Loss: 0.8618555665016174
+Epoch: 87 Loss: 0.7849146723747253
+Epoch: 88 Loss: 0.7961740493774414
+Epoch: 89 Loss: 0.8299039602279663
+Epoch: 90 Loss: 0.7606488466262817
+Epoch: 91 Loss: 0.73509681224823
+Epoch: 92 Loss: 0.7553236484527588
+Epoch: 93 Loss: 0.7710511088371277
+Epoch: 94 Loss: 0.7368091344833374
+Epoch: 95 Loss: 0.7318283319473267
+Epoch: 96 Loss: 0.7325561046600342
+Epoch: 97 Loss: 0.7318772077560425
+Epoch: 98 Loss: 0.7260566353797913
+Epoch: 99 Loss: 0.7231014370918274
+Epoch: 100 Loss: 0.6831347346305847
+Epoch: 101 Loss: 0.6771054863929749
+Epoch: 102 Loss: 0.6924762725830078
+Epoch: 103 Loss: 0.6567679643630981
+Epoch: 104 Loss: 0.6590889096260071
+Epoch: 105 Loss: 0.6928690075874329
+Epoch: 106 Loss: 0.6420347094535828
+Epoch: 107 Loss: 0.6258853077888489
+Epoch: 108 Loss: 0.6586901545524597
+Epoch: 109 Loss: 0.6253122091293335
+Epoch: 110 Loss: 0.6569510102272034
+Epoch: 111 Loss: 0.5911736488342285
+Epoch: 112 Loss: 0.6542845964431763
+Epoch: 113 Loss: 0.6122241616249084
+Epoch: 114 Loss: 0.6293425559997559
+Epoch: 115 Loss: 0.6197084188461304
+Epoch: 116 Loss: 0.6027069687843323
+Epoch: 117 Loss: 0.5958002209663391
+Epoch: 118 Loss: 0.6310009360313416
+Epoch: 119 Loss: 0.5349705815315247
+Epoch: 120 Loss: 0.5770910978317261
+Epoch: 121 Loss: 0.5556125640869141
+Epoch: 122 Loss: 0.5828469395637512
+Epoch: 123 Loss: 0.5546070337295532
+Epoch: 124 Loss: 0.5776699781417847
+Epoch: 125 Loss: 0.5416204333305359
+Epoch: 126 Loss: 0.5873768329620361
+Epoch: 127 Loss: 0.571552574634552
+Epoch: 128 Loss: 0.5773337483406067
+Epoch: 129 Loss: 0.5128439664840698
+Epoch: 130 Loss: 0.5672679543495178
+Epoch: 131 Loss: 0.5317127704620361
+Epoch: 132 Loss: 0.5257975459098816
+Epoch: 133 Loss: 0.5540418028831482
+Epoch: 134 Loss: 0.5507859587669373
+Epoch: 135 Loss: 0.5269427299499512
+Epoch: 136 Loss: 0.535352349281311
+Epoch: 137 Loss: 0.4780251085758209
+Epoch: 138 Loss: 0.5111939907073975
+Epoch: 139 Loss: 0.5345436930656433
+Epoch: 140 Loss: 0.48595690727233887
+Epoch: 141 Loss: 0.446108877658844
+Epoch: 142 Loss: 0.48751193284988403
+Epoch: 143 Loss: 0.5253604054450989
+Epoch: 144 Loss: 0.4788805842399597
+Epoch: 145 Loss: 0.507365882396698
+Epoch: 146 Loss: 0.46722766757011414
+Epoch: 147 Loss: 0.4787241220474243
+Epoch: 148 Loss: 0.4866637587547302
+Epoch: 149 Loss: 0.5120567083358765
+Epoch: 150 Loss: 0.45293712615966797
+Epoch: 151 Loss: 0.47370246052742004
+Epoch: 152 Loss: 0.48969796299934387
+Epoch: 153 Loss: 0.43324434757232666
+Epoch: 154 Loss: 0.4854153096675873
+Epoch: 155 Loss: 0.4394010901451111
+Epoch: 156 Loss: 0.5036219358444214
+Epoch: 157 Loss: 0.4725540578365326
+Epoch: 158 Loss: 0.4727379381656647
+Epoch: 159 Loss: 0.43527135252952576
+Epoch: 160 Loss: 0.47951585054397583
+Epoch: 161 Loss: 0.4282275140285492
+Epoch: 162 Loss: 0.4495311975479126
+Epoch: 163 Loss: 0.4328366816043854
+Epoch: 164 Loss: 0.40357106924057007
+Epoch: 165 Loss: 0.41653838753700256
+Epoch: 166 Loss: 0.4685070514678955
+Epoch: 167 Loss: 0.44048216938972473
+Epoch: 168 Loss: 0.4183892011642456
+Epoch: 169 Loss: 0.4539819657802582
+Epoch: 170 Loss: 0.41395559906959534
+Epoch: 171 Loss: 0.41508421301841736
+Epoch: 172 Loss: 0.46079838275909424
+Epoch: 173 Loss: 0.38396620750427246
+Epoch: 174 Loss: 0.4136897325515747
+Epoch: 175 Loss: 0.420560747385025
+Epoch: 176 Loss: 0.42151251435279846
+Epoch: 177 Loss: 0.455899178981781
+Epoch: 178 Loss: 0.40817081928253174
+Epoch: 179 Loss: 0.4336043894290924
+Epoch: 180 Loss: 0.3965088725090027
+Epoch: 181 Loss: 0.38275212049484253
+Epoch: 182 Loss: 0.4088538885116577
+Epoch: 183 Loss: 0.38773107528686523
+Epoch: 184 Loss: 0.41876542568206787
+Epoch: 185 Loss: 0.39166298508644104
+Epoch: 186 Loss: 0.40341106057167053
+Epoch: 187 Loss: 0.4118368327617645
+Epoch: 188 Loss: 0.38145023584365845
+Epoch: 189 Loss: 0.42882755398750305
+Epoch: 190 Loss: 0.4287795424461365
+Epoch: 191 Loss: 0.41139858961105347
+Epoch: 192 Loss: 0.3826315999031067
+Epoch: 193 Loss: 0.4373926818370819
+Epoch: 194 Loss: 0.35910940170288086
+Epoch: 195 Loss: 0.42091524600982666
+Epoch: 196 Loss: 0.37995705008506775
+Epoch: 197 Loss: 0.40952569246292114
+Epoch: 198 Loss: 0.36119237542152405
+Epoch: 199 Loss: 0.3846592903137207
+GCN cora Accuracy: 0.7923809523809524
+GCN cora Precision: 0.8012854766987134
+GCN cora Recall: 0.7923809523809523
+GCN cora F1: 0.7944395498376481
+Loading citeseer dataset...
+Epoch: 0 Loss: 1.8137786388397217
+Epoch: 1 Loss: 1.799178957939148
+Epoch: 2 Loss: 1.795559048652649
+Epoch: 3 Loss: 1.795833945274353
+Epoch: 4 Loss: 1.7943921089172363
+Epoch: 5 Loss: 1.783093810081482
+Epoch: 6 Loss: 1.783010482788086
+Epoch: 7 Loss: 1.7852493524551392
+Epoch: 8 Loss: 1.7762925624847412
+Epoch: 9 Loss: 1.7727612257003784
+Epoch: 10 Loss: 1.7619150876998901
+Epoch: 11 Loss: 1.757961630821228
+Epoch: 12 Loss: 1.762951135635376
+Epoch: 13 Loss: 1.7615983486175537
+Epoch: 14 Loss: 1.7613060474395752
+Epoch: 15 Loss: 1.7486768960952759
+Epoch: 16 Loss: 1.7503052949905396
+Epoch: 17 Loss: 1.7311060428619385
+Epoch: 18 Loss: 1.7468531131744385
+Epoch: 19 Loss: 1.7412985563278198
+Epoch: 20 Loss: 1.7291654348373413
+Epoch: 21 Loss: 1.721724033355713
+Epoch: 22 Loss: 1.722780704498291
+Epoch: 23 Loss: 1.7086998224258423
+Epoch: 24 Loss: 1.7091538906097412
+Epoch: 25 Loss: 1.6987550258636475
+Epoch: 26 Loss: 1.6962841749191284
+Epoch: 27 Loss: 1.6882214546203613
+Epoch: 28 Loss: 1.675659418106079
+Epoch: 29 Loss: 1.6633930206298828
+Epoch: 30 Loss: 1.6660805940628052
+Epoch: 31 Loss: 1.6519198417663574
+Epoch: 32 Loss: 1.6470950841903687
+Epoch: 33 Loss: 1.6208279132843018
+Epoch: 34 Loss: 1.6082522869110107
+Epoch: 35 Loss: 1.6147164106369019
+Epoch: 36 Loss: 1.5965631008148193
+Epoch: 37 Loss: 1.587365984916687
+Epoch: 38 Loss: 1.582737684249878
+Epoch: 39 Loss: 1.566069483757019
+Epoch: 40 Loss: 1.5611445903778076
+Epoch: 41 Loss: 1.5220509767532349
+Epoch: 42 Loss: 1.5208791494369507
+Epoch: 43 Loss: 1.5088348388671875
+Epoch: 44 Loss: 1.5163769721984863
+Epoch: 45 Loss: 1.4841415882110596
+Epoch: 46 Loss: 1.4716873168945312
+Epoch: 47 Loss: 1.4539250135421753
+Epoch: 48 Loss: 1.4189690351486206
+Epoch: 49 Loss: 1.4545753002166748
+Epoch: 50 Loss: 1.431016206741333
+Epoch: 51 Loss: 1.41329026222229
+Epoch: 52 Loss: 1.3813483715057373
+Epoch: 53 Loss: 1.3327876329421997
+Epoch: 54 Loss: 1.368261694908142
+Epoch: 55 Loss: 1.3359050750732422
+Epoch: 56 Loss: 1.3341541290283203
+Epoch: 57 Loss: 1.257438063621521
+Epoch: 58 Loss: 1.2878557443618774
+Epoch: 59 Loss: 1.293511986732483
+Epoch: 60 Loss: 1.2396258115768433
+Epoch: 61 Loss: 1.2355705499649048
+Epoch: 62 Loss: 1.2049273252487183
+Epoch: 63 Loss: 1.2243605852127075
+Epoch: 64 Loss: 1.2383335828781128
+Epoch: 65 Loss: 1.1966372728347778
+Epoch: 66 Loss: 1.1763641834259033
+Epoch: 67 Loss: 1.1459574699401855
+Epoch: 68 Loss: 1.1241748332977295
+Epoch: 69 Loss: 1.103308916091919
+Epoch: 70 Loss: 1.0909724235534668
+Epoch: 71 Loss: 1.1020286083221436
+Epoch: 72 Loss: 1.0857182741165161
+Epoch: 73 Loss: 1.0606826543807983
+Epoch: 74 Loss: 1.0603196620941162
+Epoch: 75 Loss: 1.0590531826019287
+Epoch: 76 Loss: 1.0645270347595215
+Epoch: 77 Loss: 1.0393515825271606
+Epoch: 78 Loss: 1.0401679277420044
+Epoch: 79 Loss: 1.0112212896347046
+Epoch: 80 Loss: 0.9813981652259827
+Epoch: 81 Loss: 0.9331160187721252
+Epoch: 82 Loss: 0.9496538043022156
+Epoch: 83 Loss: 0.9618436694145203
+Epoch: 84 Loss: 0.933354377746582
+Epoch: 85 Loss: 0.9495616555213928
+Epoch: 86 Loss: 0.9433373808860779
+Epoch: 87 Loss: 0.847117006778717
+Epoch: 88 Loss: 0.8670453429222107
+Epoch: 89 Loss: 0.9093178510665894
+Epoch: 90 Loss: 0.8741283416748047
+Epoch: 91 Loss: 0.8717695474624634
+Epoch: 92 Loss: 0.9056409001350403
+Epoch: 93 Loss: 0.7943068742752075
+Epoch: 94 Loss: 0.8084898591041565
+Epoch: 95 Loss: 0.8080947399139404
+Epoch: 96 Loss: 0.8172034621238708
+Epoch: 97 Loss: 0.8166400790214539
+Epoch: 98 Loss: 0.8223393559455872
+Epoch: 99 Loss: 0.8328917622566223
+Epoch: 100 Loss: 0.7723023891448975
+Epoch: 101 Loss: 0.7968713641166687
+Epoch: 102 Loss: 0.7387768030166626
+Epoch: 103 Loss: 0.8189684152603149
+Epoch: 104 Loss: 0.7685649394989014
+Epoch: 105 Loss: 0.7440656423568726
+Epoch: 106 Loss: 0.7300910949707031
+Epoch: 107 Loss: 0.7403099536895752
+Epoch: 108 Loss: 0.7682240009307861
+Epoch: 109 Loss: 0.7476524710655212
+Epoch: 110 Loss: 0.7880776524543762
+Epoch: 111 Loss: 0.7475976943969727
+Epoch: 112 Loss: 0.7205789089202881
+Epoch: 113 Loss: 0.7270137667655945
+Epoch: 114 Loss: 0.7126031517982483
+Epoch: 115 Loss: 0.709360659122467
+Epoch: 116 Loss: 0.7530299425125122
+Epoch: 117 Loss: 0.712208092212677
+Epoch: 118 Loss: 0.7193959951400757
+Epoch: 119 Loss: 0.7281848192214966
+Epoch: 120 Loss: 0.6825844645500183
+Epoch: 121 Loss: 0.6633363962173462
+Epoch: 122 Loss: 0.6797016859054565
+Epoch: 123 Loss: 0.7036697268486023
+Epoch: 124 Loss: 0.6168791651725769
+Epoch: 125 Loss: 0.6392967104911804
+Epoch: 126 Loss: 0.6499948501586914
+Epoch: 127 Loss: 0.6486545205116272
+Epoch: 128 Loss: 0.6493521928787231
+Epoch: 129 Loss: 0.6638709902763367
+Epoch: 130 Loss: 0.6332284212112427
+Epoch: 131 Loss: 0.610007643699646
+Epoch: 132 Loss: 0.634991466999054
+Epoch: 133 Loss: 0.6385862231254578
+Epoch: 134 Loss: 0.6380031704902649
+Epoch: 135 Loss: 0.6663597822189331
+Epoch: 136 Loss: 0.6271867752075195
+Epoch: 137 Loss: 0.5884430408477783
+Epoch: 138 Loss: 0.5963699221611023
+Epoch: 139 Loss: 0.6211016774177551
+Epoch: 140 Loss: 0.6225665211677551
+Epoch: 141 Loss: 0.596630871295929
+Epoch: 142 Loss: 0.6041215062141418
+Epoch: 143 Loss: 0.6385073065757751
+Epoch: 144 Loss: 0.5817390084266663
+Epoch: 145 Loss: 0.5569829940795898
+Epoch: 146 Loss: 0.5829893350601196
+Epoch: 147 Loss: 0.6037243604660034
+Epoch: 148 Loss: 0.6088335514068604
+Epoch: 149 Loss: 0.6112520694732666
+Epoch: 150 Loss: 0.5511758327484131
+Epoch: 151 Loss: 0.598343551158905
+Epoch: 152 Loss: 0.5886600613594055
+Epoch: 153 Loss: 0.5168903470039368
+Epoch: 154 Loss: 0.5893343091011047
+Epoch: 155 Loss: 0.5343768000602722
+Epoch: 156 Loss: 0.5554873943328857
+Epoch: 157 Loss: 0.5289285182952881
+Epoch: 158 Loss: 0.5786325931549072
+Epoch: 159 Loss: 0.5660750269889832
+Epoch: 160 Loss: 0.5870179533958435
+Epoch: 161 Loss: 0.5366439819335938
+Epoch: 162 Loss: 0.5376771688461304
+Epoch: 163 Loss: 0.5115686058998108
+Epoch: 164 Loss: 0.5373410582542419
+Epoch: 165 Loss: 0.49319228529930115
+Epoch: 166 Loss: 0.5293607711791992
+Epoch: 167 Loss: 0.48447221517562866
+Epoch: 168 Loss: 0.5061076879501343
+Epoch: 169 Loss: 0.5446004271507263
+Epoch: 170 Loss: 0.4774865508079529
+Epoch: 171 Loss: 0.503977358341217
+Epoch: 172 Loss: 0.49112603068351746
+Epoch: 173 Loss: 0.4590872824192047
+Epoch: 174 Loss: 0.5067904591560364
+Epoch: 175 Loss: 0.480416476726532
+Epoch: 176 Loss: 0.49626070261001587
+Epoch: 177 Loss: 0.5158931016921997
+Epoch: 178 Loss: 0.45522263646125793
+Epoch: 179 Loss: 0.48237696290016174
+Epoch: 180 Loss: 0.5056667327880859
+Epoch: 181 Loss: 0.5654475688934326
+Epoch: 182 Loss: 0.45089805126190186
+Epoch: 183 Loss: 0.4554969370365143
+Epoch: 184 Loss: 0.47144439816474915
+Epoch: 185 Loss: 0.48963457345962524
+Epoch: 186 Loss: 0.48371127247810364
+Epoch: 187 Loss: 0.4498615860939026
+Epoch: 188 Loss: 0.5022512674331665
+Epoch: 189 Loss: 0.4366011321544647
+Epoch: 190 Loss: 0.4256187975406647
+Epoch: 191 Loss: 0.4638405740261078
+Epoch: 192 Loss: 0.4328306317329407
+Epoch: 193 Loss: 0.45512884855270386
+Epoch: 194 Loss: 0.4546070992946625
+Epoch: 195 Loss: 0.43375110626220703
+Epoch: 196 Loss: 0.4423236548900604
+Epoch: 197 Loss: 0.40933355689048767
+Epoch: 198 Loss: 0.47290050983428955
+Epoch: 199 Loss: 0.43768271803855896
+GCN citeseer Accuracy: 0.6675
+GCN citeseer Precision: 0.6661967225246366
+GCN citeseer Recall: 0.6675
+GCN citeseer F1: 0.6618021910910817
+Loading pubmed dataset...
+Epoch: 0 Loss: 1.108399510383606
+Epoch: 1 Loss: 1.100342035293579
+Epoch: 2 Loss: 1.0867130756378174
+Epoch: 3 Loss: 1.0829224586486816
+Epoch: 4 Loss: 1.0711334943771362
+Epoch: 5 Loss: 1.0594679117202759
+Epoch: 6 Loss: 1.0585973262786865
+Epoch: 7 Loss: 1.050398349761963
+Epoch: 8 Loss: 1.0521845817565918
+Epoch: 9 Loss: 1.0398123264312744
+Epoch: 10 Loss: 1.029707670211792
+Epoch: 11 Loss: 1.0192512273788452
+Epoch: 12 Loss: 1.010906457901001
+Epoch: 13 Loss: 1.0032457113265991
+Epoch: 14 Loss: 0.9987668991088867
+Epoch: 15 Loss: 1.004420518875122
+Epoch: 16 Loss: 0.9693851470947266
+Epoch: 17 Loss: 0.9508863091468811
+Epoch: 18 Loss: 0.9477958083152771
+Epoch: 19 Loss: 0.9361670017242432
+Epoch: 20 Loss: 0.9365342259407043
+Epoch: 21 Loss: 0.9144154787063599
+Epoch: 22 Loss: 0.9001043438911438
+Epoch: 23 Loss: 0.8901766538619995
+Epoch: 24 Loss: 0.8924309015274048
+Epoch: 25 Loss: 0.8843869566917419
+Epoch: 26 Loss: 0.8680291771888733
+Epoch: 27 Loss: 0.8311012387275696
+Epoch: 28 Loss: 0.8019087910652161
+Epoch: 29 Loss: 0.7945359945297241
+Epoch: 30 Loss: 0.8069022297859192
+Epoch: 31 Loss: 0.7685524225234985
+Epoch: 32 Loss: 0.8104284405708313
+Epoch: 33 Loss: 0.7814284563064575
+Epoch: 34 Loss: 0.7545309662818909
+Epoch: 35 Loss: 0.7297314405441284
+Epoch: 36 Loss: 0.734506368637085
+Epoch: 37 Loss: 0.6926087141036987
+Epoch: 38 Loss: 0.7297732830047607
+Epoch: 39 Loss: 0.7000620365142822
+Epoch: 40 Loss: 0.6669943332672119
+Epoch: 41 Loss: 0.6544255614280701
+Epoch: 42 Loss: 0.6343401074409485
+Epoch: 43 Loss: 0.6219671964645386
+Epoch: 44 Loss: 0.6250160336494446
+Epoch: 45 Loss: 0.6212511658668518
+Epoch: 46 Loss: 0.6035400032997131
+Epoch: 47 Loss: 0.6262608170509338
+Epoch: 48 Loss: 0.5762947797775269
+Epoch: 49 Loss: 0.5813813805580139
+Epoch: 50 Loss: 0.5386266708374023
+Epoch: 51 Loss: 0.5510505437850952
+Epoch: 52 Loss: 0.540953516960144
+Epoch: 53 Loss: 0.5203666687011719
+Epoch: 54 Loss: 0.5205368399620056
+Epoch: 55 Loss: 0.5069629549980164
+Epoch: 56 Loss: 0.5313594341278076
+Epoch: 57 Loss: 0.4871371388435364
+Epoch: 58 Loss: 0.5101410150527954
+Epoch: 59 Loss: 0.4706016480922699
+Epoch: 60 Loss: 0.4839901030063629
+Epoch: 61 Loss: 0.49174463748931885
+Epoch: 62 Loss: 0.43403974175453186
+Epoch: 63 Loss: 0.4442687928676605
+Epoch: 64 Loss: 0.4153277277946472
+Epoch: 65 Loss: 0.47716638445854187
+Epoch: 66 Loss: 0.3836063742637634
+Epoch: 67 Loss: 0.42135733366012573
+Epoch: 68 Loss: 0.4558831453323364
+Epoch: 69 Loss: 0.4141412079334259
+Epoch: 70 Loss: 0.47853440046310425
+Epoch: 71 Loss: 0.3738307058811188
+Epoch: 72 Loss: 0.3933922052383423
+Epoch: 73 Loss: 0.3951215147972107
+Epoch: 74 Loss: 0.3974083960056305
+Epoch: 75 Loss: 0.3740740418434143
+Epoch: 76 Loss: 0.391081839799881
+Epoch: 77 Loss: 0.38315877318382263
+Epoch: 78 Loss: 0.34583717584609985
+Epoch: 79 Loss: 0.35822638869285583
+Epoch: 80 Loss: 0.3610168993473053
+Epoch: 81 Loss: 0.35750260949134827
+Epoch: 82 Loss: 0.35410821437835693
+Epoch: 83 Loss: 0.3309970200061798
+Epoch: 84 Loss: 0.30756255984306335
+Epoch: 85 Loss: 0.3685133159160614
+Epoch: 86 Loss: 0.2889513373374939
+Epoch: 87 Loss: 0.35423988103866577
+Epoch: 88 Loss: 0.30170929431915283
+Epoch: 89 Loss: 0.327810138463974
+Epoch: 90 Loss: 0.3466004729270935
+Epoch: 91 Loss: 0.31252622604370117
+Epoch: 92 Loss: 0.27285608649253845
+Epoch: 93 Loss: 0.3327542543411255
+Epoch: 94 Loss: 0.30569517612457275
+Epoch: 95 Loss: 0.30683156847953796
+Epoch: 96 Loss: 0.2620691955089569
+Epoch: 97 Loss: 0.31288617849349976
+Epoch: 98 Loss: 0.3019208610057831
+Epoch: 99 Loss: 0.27208131551742554
+Epoch: 100 Loss: 0.27911025285720825
+Epoch: 101 Loss: 0.2721985876560211
+Epoch: 102 Loss: 0.26842600107192993
+Epoch: 103 Loss: 0.28305089473724365
+Epoch: 104 Loss: 0.28689220547676086
+Epoch: 105 Loss: 0.26386523246765137
+Epoch: 106 Loss: 0.27175500988960266
+Epoch: 107 Loss: 0.26969704031944275
+Epoch: 108 Loss: 0.27191489934921265
+Epoch: 109 Loss: 0.23591406643390656
+Epoch: 110 Loss: 0.26227936148643494
+Epoch: 111 Loss: 0.25873273611068726
+Epoch: 112 Loss: 0.24696530401706696
+Epoch: 113 Loss: 0.26130446791648865
+Epoch: 114 Loss: 0.2885914146900177
+Epoch: 115 Loss: 0.24867552518844604
+Epoch: 116 Loss: 0.2604246735572815
+Epoch: 117 Loss: 0.23521961271762848
+Epoch: 118 Loss: 0.2487131953239441
+Epoch: 119 Loss: 0.2748046815395355
+Epoch: 120 Loss: 0.22607822716236115
+Epoch: 121 Loss: 0.22366252541542053
+Epoch: 122 Loss: 0.2260223776102066
+Epoch: 123 Loss: 0.24342043697834015
+Epoch: 124 Loss: 0.22250887751579285
+Epoch: 125 Loss: 0.23630282282829285
+Epoch: 126 Loss: 0.1971922516822815
+Epoch: 127 Loss: 0.22840280830860138
+Epoch: 128 Loss: 0.2620268166065216
+Epoch: 129 Loss: 0.18944697082042694
+Epoch: 130 Loss: 0.21322712302207947
+Epoch: 131 Loss: 0.2196141928434372
+Epoch: 132 Loss: 0.230142280459404
+Epoch: 133 Loss: 0.19144830107688904
+Epoch: 134 Loss: 0.19346114993095398
+Epoch: 135 Loss: 0.2097301483154297
+Epoch: 136 Loss: 0.2285943180322647
+Epoch: 137 Loss: 0.1927194744348526
+Epoch: 138 Loss: 0.21893970668315887
+Epoch: 139 Loss: 0.2236059606075287
+Epoch: 140 Loss: 0.21791942417621613
+Epoch: 141 Loss: 0.20222356915473938
+Epoch: 142 Loss: 0.18435253202915192
+Epoch: 143 Loss: 0.22181905806064606
+Epoch: 144 Loss: 0.2029029279947281
+Epoch: 145 Loss: 0.2031830996274948
+Epoch: 146 Loss: 0.19231277704238892
+Epoch: 147 Loss: 0.2086086869239807
+Epoch: 148 Loss: 0.21585161983966827
+Epoch: 149 Loss: 0.233841210603714
+Epoch: 150 Loss: 0.17837975919246674
+Epoch: 151 Loss: 0.1861845850944519
+Epoch: 152 Loss: 0.20519445836544037
+Epoch: 153 Loss: 0.16475152969360352
+Epoch: 154 Loss: 0.1859545111656189
+Epoch: 155 Loss: 0.22405372560024261
+Epoch: 156 Loss: 0.16451239585876465
+Epoch: 157 Loss: 0.1654006540775299
+Epoch: 158 Loss: 0.19238002598285675
+Epoch: 159 Loss: 0.21330848336219788
+Epoch: 160 Loss: 0.1741844266653061
+Epoch: 161 Loss: 0.2277182936668396
+Epoch: 162 Loss: 0.19783949851989746
+Epoch: 163 Loss: 0.18162192404270172
+Epoch: 164 Loss: 0.16973760724067688
+Epoch: 165 Loss: 0.2059679925441742
+Epoch: 166 Loss: 0.18037208914756775
+Epoch: 167 Loss: 0.22200575470924377
+Epoch: 168 Loss: 0.17396055161952972
+Epoch: 169 Loss: 0.18909457325935364
+Epoch: 170 Loss: 0.17242033779621124
+Epoch: 171 Loss: 0.19612447917461395
+Epoch: 172 Loss: 0.15151897072792053
+Epoch: 173 Loss: 0.14106085896492004
+Epoch: 174 Loss: 0.19540460407733917
+Epoch: 175 Loss: 0.17056146264076233
+Epoch: 176 Loss: 0.20661814510822296
+Epoch: 177 Loss: 0.1800961196422577
+Epoch: 178 Loss: 0.21348604559898376
+Epoch: 179 Loss: 0.16390468180179596
+Epoch: 180 Loss: 0.18543535470962524
+Epoch: 181 Loss: 0.18434329330921173
+Epoch: 182 Loss: 0.13444243371486664
+Epoch: 183 Loss: 0.1715804934501648
+Epoch: 184 Loss: 0.1700478047132492
+Epoch: 185 Loss: 0.16178672015666962
+Epoch: 186 Loss: 0.1857185959815979
+Epoch: 187 Loss: 0.13962401449680328
+Epoch: 188 Loss: 0.16361325979232788
+Epoch: 189 Loss: 0.16605819761753082
+Epoch: 190 Loss: 0.16181498765945435
+Epoch: 191 Loss: 0.17668762803077698
+Epoch: 192 Loss: 0.18192210793495178
+Epoch: 193 Loss: 0.15240581333637238
+Epoch: 194 Loss: 0.15627101063728333
+Epoch: 195 Loss: 0.18892823159694672
+Epoch: 196 Loss: 0.1795842945575714
+Epoch: 197 Loss: 0.16113980114459991
+Epoch: 198 Loss: 0.13897500932216644
+Epoch: 199 Loss: 0.179904967546463
+GCN pubmed Accuracy: 0.79
+GCN pubmed Precision: 0.7922391197903166
+GCN pubmed Recall: 0.79
+GCN pubmed F1: 0.787446856522648 '''
