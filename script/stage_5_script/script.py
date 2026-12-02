@@ -12,7 +12,7 @@ sys.path.append(projectRoot)
 sys.path.append(os.path.join(projectRoot, 'local_code', 'stage_5_code'))
 #i used the given Dataset_Loader_Node_Classification.py from stage 5 dataset loader to load the datasets
 from local_code.stage_5_code.Dataset_Loader_Node_Classification import Dataset_Loader
-#i imported the models.py from the github repo as well as other modules used
+#i imported the models.py from the github repo 
 from local_code.stage_5_code.models import GCN
 #path tocora, citeseer, and pubmed folders 
 dataPath = projectRoot
